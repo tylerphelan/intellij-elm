@@ -85,6 +85,89 @@ class ElmBuildActionTest : ElmWorkspaceTestBase() {
     }
 
     @Test
+    fun `test BuildSelectedTargetAction builds the selected target`() {
+        val source = """
+                    module Main exposing (..)
+                    import Html
+                    main = Html.text "hi"
+                """.trimIndent()
+
+        buildProject {
+            project("elm.json", manifestElm19)
+            dir("src") {
+                elm("Main.elm", source)
+            }
+        }
+        val file = myFixture.configureFromTempProjectFile("src/Main.elm").virtualFile
+        configureBuildTargets(file, ElmCompilerKind.ELM)
+
+        val elmProject = project.elmWorkspace.findProjectForFile(file)
+            ?: error("Could not find Elm project for test file")
+        val target = (project.elmWorkspace.resolveBuildTargets(elmProject) as org.elm.openapiext.Result.Ok).value.first()
+        project.elmBuildTargetSelection.selection =
+            ElmBuildTargetSelectionService.Selection(elmProject, target)
+
+        var succeeded = false
+        with(project.messageBus.connect(testRootDisposable)) {
+            subscribe(ERRORS_TOPIC, object : ElmBuildAction.ElmErrorsListener {
+                override fun update(baseDirPath: Path, messages: List<ElmError>, targetPath: String, offset: Int) {
+                    TestCase.assertEquals(0, messages.size)
+                    TestCase.assertEquals("src/Main.elm", targetPath)
+                    succeeded = true
+                }
+            })
+        }
+
+        val action = BuildSelectedTargetAction()
+        val event = TestActionEvent.createTestEvent(
+            action,
+            SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).build()
+        )
+        action.actionPerformed(event)
+        assertTrue(succeeded)
+    }
+
+    @Test
+    fun `test BuildSelectedTargetAction falls back to first target when none selected`() {
+        val source = """
+                    module Main exposing (..)
+                    import Html
+                    main = Html.text "hi"
+                """.trimIndent()
+
+        buildProject {
+            project("elm.json", manifestElm19)
+            dir("src") {
+                elm("Main.elm", source)
+            }
+        }
+        val file = myFixture.configureFromTempProjectFile("src/Main.elm").virtualFile
+        configureBuildTargets(file, ElmCompilerKind.ELM)
+        project.elmBuildTargetSelection.selection = null
+
+        var succeeded = false
+        with(project.messageBus.connect(testRootDisposable)) {
+            subscribe(ERRORS_TOPIC, object : ElmBuildAction.ElmErrorsListener {
+                override fun update(baseDirPath: Path, messages: List<ElmError>, targetPath: String, offset: Int) {
+                    succeeded = true
+                }
+            })
+        }
+
+        val action = BuildSelectedTargetAction()
+        val event = TestActionEvent.createTestEvent(
+            action,
+            SimpleDataContext.builder()
+                .add(CommonDataKeys.PROJECT, project)
+                .add(CommonDataKeys.VIRTUAL_FILE, file)
+                .build()
+        )
+        action.actionPerformed(event)
+        assertTrue("Build should have run via auto-selected first target", succeeded)
+        TestCase.assertNotNull(project.elmBuildTargetSelection.selection)
+    }
+
+    @Test
     fun `test build Elm project ignores nested function named 'main'`() {
         val source = """
                     module Main exposing (..)

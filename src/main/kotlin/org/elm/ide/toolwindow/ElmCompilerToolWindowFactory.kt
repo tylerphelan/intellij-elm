@@ -9,7 +9,6 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
-import com.intellij.openapi.actionSystem.CustomShortcutSet
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -29,6 +28,7 @@ import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.MessageCategory
 import com.intellij.util.ui.UIUtil
 import org.elm.ide.notifications.showBalloon
+import org.elm.openapiext.saveAllDocuments
 import org.elm.workspace.ElmProject
 import org.elm.workspace.ElmWorkspaceService
 import org.elm.workspace.commandLineTools.makeProject
@@ -161,7 +161,10 @@ private class ElmBuildTargetsPanel(private val project: Project) : JPanel(Border
         }, BorderLayout.CENTER)
 
         targetList.addListSelectionListener {
-            // Action update is driven by IntelliJ toolbar refresh cycle.
+            val item = targetList.selectedValue
+            project.elmBuildTargetSelection.selection = item?.let {
+                ElmBuildTargetSelectionService.Selection(it.elmProject, it.target)
+            }
         }
         targetList.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
@@ -170,14 +173,14 @@ private class ElmBuildTargetsPanel(private val project: Project) : JPanel(Border
                 }
             }
         })
-        val buildSelectedShortcutAction = object : DumbAwareAction() {
-            override fun actionPerformed(e: AnActionEvent) {
-                buildSelectedTarget()
+        ActionManager.getInstance().getAction(ELM_BUILD_SELECTED_TARGET_ACTION_ID)?.shortcutSet?.let { shortcutSet ->
+            val buildSelectedShortcutAction = object : DumbAwareAction() {
+                override fun actionPerformed(e: AnActionEvent) {
+                    buildSelectedTarget()
+                }
             }
+            buildSelectedShortcutAction.registerCustomShortcutSet(shortcutSet, this)
         }
-        val buildShortcutSet = ActionManager.getInstance().getAction(ELM_BUILD_ACTION_ID)?.shortcutSet
-            ?: CustomShortcutSet.fromString("alt shift P")
-        buildSelectedShortcutAction.registerCustomShortcutSet(buildShortcutSet, this)
 
         refreshTargets()
     }
@@ -197,6 +200,7 @@ private class ElmBuildTargetsPanel(private val project: Project) : JPanel(Border
 
     private fun buildSelectedTarget() {
         val item = targetList.selectedValue ?: return
+        saveAllDocuments()
         val currentFileInEditor: VirtualFile? = FileEditorManager.getInstance(project).selectedFiles.firstOrNull()
         ApplicationManager.getApplication().executeOnPooledThread {
             val stillExists = Files.exists(item.target.inputPath)

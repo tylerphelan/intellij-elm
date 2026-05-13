@@ -2,13 +2,16 @@ package org.elm.workspace.compiler
 
 import com.intellij.execution.ExecutionException
 import com.intellij.notification.NotificationType
+import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.PlatformDataKeys
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.util.messages.Topic
 import org.elm.ide.notifications.showBalloon
 import org.elm.lang.core.ElmFileType
@@ -16,9 +19,11 @@ import org.elm.lang.core.psi.ElmFile
 import org.elm.openapiext.saveAllDocuments
 import org.elm.workspace.*
 import org.elm.workspace.commandLineTools.makeProject
+import java.nio.file.Files
 import java.nio.file.Path
 
 const val ELM_BUILD_ACTION_ID = "Elm.Build"
+const val ELM_BUILD_SELECTED_TARGET_ACTION_ID = "Elm.BuildSelectedTarget"
 
 internal data class ElmBuildRunFailure(val message: String, val includeFixAction: Boolean = false)
 
@@ -90,6 +95,49 @@ interface ElmCompilerOutputListener {
     @Suppress("unused")
     fun update(toolName: String, commandLine: String, stdout: String, stderr: String, exitCode: Int)
 }
+}
+
+class BuildSelectedTargetAction : DumbAwareAction() {
+
+    override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
+
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val activeFile = e.getData(CommonDataKeys.VIRTUAL_FILE)
+            ?: FileEditorManager.getInstance(project).selectedFiles.firstOrNull()
+        val selection = project.elmBuildTargetSelection.selection
+            ?: resolveDefaultSelection(project, activeFile)?.also {
+                project.elmBuildTargetSelection.selection = it
+            }
+            ?: return showError(
+                project,
+                "No build target available. Add one in the Elm Compiler tool window."
+            )
+
+        if (!Files.exists(selection.target.inputPath)) {
+            return showError(
+                project,
+                "Cannot build target '${selection.target.name.ifBlank { selection.target.inputPathForCompiler }}': input file not found."
+            )
+        }
+
+        saveAllDocuments()
+        ToolWindowManager.getInstance(project).getToolWindow("Elm Compiler")?.show()
+        makeProject(selection.elmProject, project, listOf(selection.target), activeFile)
+    }
+
+    private fun resolveDefaultSelection(project: Project, activeFile: VirtualFile?): ElmBuildTargetSelectionService.Selection? {
+        val workspace = project.elmWorkspace
+        val preferred = activeFile?.let { workspace.findProjectForFile(it) }
+        val others = workspace.allProjects.sortedBy { it.presentableName }.filter { it != preferred }
+        for (elmProject in listOfNotNull(preferred) + others) {
+            val targets = (workspace.resolveBuildTargets(elmProject) as? org.elm.openapiext.Result.Ok)?.value
+                ?: continue
+            val firstTarget = targets.firstOrNull() ?: continue
+            return ElmBuildTargetSelectionService.Selection(elmProject, firstTarget)
+        }
+        return null
+    }
 }
 
 private fun showError(project: Project, message: String, includeFixAction: Boolean = false) {
