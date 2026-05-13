@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 *   New: Support folding for list expressions
+*   New: `Build selected Elm target` action — assign a keyboard shortcut in Keymap settings to build the selected target from anywhere; opens the Elm Compiler tool window if it's not already visible
+*   Fixed: "Build selected target" now saves dirty editor buffers before compiling
 
 ## [6.0.0] - 2026-04-13
 *   Fixed: Reworked the elm-review panel (#19)

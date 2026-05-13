@@ -312,6 +312,11 @@
             <add-to-group group-id="CodeMenu" anchor="last"/>
         </action>
 
+        <action id="Elm.BuildSelectedTarget"
+                class="org.elm.workspace.compiler.BuildSelectedTargetAction"
+                text="Build selected Elm target"
+                description="Build the currently selected target in the Elm Compiler tool window"/>
+
         <group id="Elm.WorkspaceToolsGroup" text="Elm" popup="true">
             <reference ref="Elm.RefreshElmProjects"/>
             <separator/>
